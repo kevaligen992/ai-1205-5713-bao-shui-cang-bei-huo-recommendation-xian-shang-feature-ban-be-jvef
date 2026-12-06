@@ -1,0 +1,270 @@
+{
+  "reference_duty_rates": [
+    0.045, 0.088, 0.091, 0.091, 0.112, 0.119, 0.119, 0.135, 0.165, 0.215,
+    0.231, 0.248, 0.091, 0.119, 0.185, 0.262, 0.072, 0.091, 0.119, 0.31
+  ],
+  "calibration_pairs": [
+    {"logit": 2.4, "label": 1},
+    {"logit": 1.8, "label": 1},
+    {"logit": 1.3, "label": 1},
+    {"logit": 0.9, "label": 0},
+    {"logit": 0.5, "label": 1},
+    {"logit": 0.2, "label": 0},
+    {"logit": -0.3, "label": 0},
+    {"logit": -0.8, "label": 0},
+    {"logit": -1.4, "label": 0},
+    {"logit": -2.1, "label": 0},
+    {"logit": 1.9, "label": 1},
+    {"logit": 0.7, "label": 0}
+  ],
+  "clearance_events": [
+    {
+      "event_id": "CLR-1001",
+      "seller_id": "SLR-ALPHA",
+      "port_code": "HGH_BOND",
+      "category_code": "cosmetics",
+      "declare_ts": "2026-02-01T02:00:00Z",
+      "release_ts": "2026-02-01T10:00:00Z",
+      "clearance_hours": 8.0,
+      "inspected": false,
+      "fold_id": 0,
+      "split": "train"
+    },
+    {
+      "event_id": "CLR-1002",
+      "seller_id": "SLR-ALPHA",
+      "port_code": "HGH_BOND",
+      "category_code": "cosmetics",
+      "declare_ts": "2026-02-02T03:00:00Z",
+      "release_ts": "2026-02-02T12:30:00Z",
+      "clearance_hours": 9.5,
+      "inspected": false,
+      "fold_id": 1,
+      "split": "train"
+    },
+    {
+      "event_id": "CLR-1003",
+      "seller_id": "SLR-BETA",
+      "port_code": "NGB_BOND",
+      "category_code": "supplements",
+      "declare_ts": "2026-02-03T05:00:00Z",
+      "release_ts": "2026-02-03T15:00:00Z",
+      "clearance_hours": 10.0,
+      "inspected": false,
+      "fold_id": 0,
+      "split": "train"
+    },
+    {
+      "event_id": "CLR-1004",
+      "seller_id": "SLR-GAMMA",
+      "port_code": "HGH_BOND",
+      "category_code": "milk_powder",
+      "declare_ts": "2026-02-04T08:00:00+08:00",
+      "release_ts": "2026-02-04T20:00:00+08:00",
+      "clearance_hours": 12.0,
+      "inspected": true,
+      "fold_id": 2,
+      "split": "train"
+    },
+    {
+      "event_id": "CLR-1005",
+      "seller_id": "SLR-ALPHA",
+      "port_code": "HGH_BOND",
+      "category_code": "cosmetics",
+      "declare_ts": "2026-02-05T01:00:00Z",
+      "release_ts": "2026-02-06T03:00:00Z",
+      "clearance_hours": 26.0,
+      "inspected": true,
+      "fold_id": 2,
+      "split": "train"
+    },
+    {
+      "event_id": "CLR-1006",
+      "seller_id": "SLR-DELTA",
+      "port_code": "CAN_BOND",
+      "category_code": "maternal_care",
+      "declare_ts": "2026-02-05T12:00:00Z",
+      "release_ts": "2026-02-05T19:30:00Z",
+      "clearance_hours": 7.5,
+      "inspected": false,
+      "fold_id": 1,
+      "split": "train"
+    },
+    {
+      "event_id": "CLR-1007",
+      "seller_id": "SLR-EPSILON",
+      "port_code": "NGB_BOND",
+      "category_code": "small_appliances",
+      "declare_ts": "2026-02-06T04:00:00Z",
+      "release_ts": "2026-02-06T18:00:00Z",
+      "clearance_hours": 14.0,
+      "inspected": false,
+      "fold_id": 0,
+      "split": "eval"
+    },
+    {
+      "event_id": "CLR-1008",
+      "seller_id": "SLR-ALPHA",
+      "port_code": "HGH_BOND",
+      "category_code": "cosmetics",
+      "declare_ts": "2026-02-07T02:00:00Z",
+      "release_ts": "2026-02-07T11:00:00Z",
+      "clearance_hours": 9.0,
+      "inspected": false,
+      "fold_id": 3,
+      "split": "test"
+    }
+  ],
+  "sku_stream": [
+    {
+      "sku_id": "SKU-HGH-3304-A",
+      "seller_id": "SLR-ALPHA",
+      "port_code": "HGH_BOND",
+      "category_code": "cosmetics",
+      "hs_code": "33049900",
+      "duty_rate": 0.231,
+      "declared_value_cny": 368.0,
+      "source_version": "v1",
+      "observed_clearance_hours": 8.6,
+      "observed_observations": 6,
+      "raw_logit": 1.65,
+      "sequence": [
+        {"ts": "2026-02-01T00:00:00Z", "daily_units_sold": 34.0, "on_hand_qty": 420, "in_transit_qty": 120, "valid": true},
+        {"ts": "2026-02-02T00:00:00Z", "daily_units_sold": 38.0, "on_hand_qty": 382, "in_transit_qty": 120, "valid": true},
+        {"ts": "2026-02-03T00:00:00Z", "daily_units_sold": 41.0, "on_hand_qty": 341, "in_transit_qty": 120, "valid": true},
+        {"ts": "2026-02-04T00:00:00Z", "daily_units_sold": 39.0, "on_hand_qty": 302, "in_transit_qty": 200, "valid": true},
+        {"ts": "2026-02-05T00:00:00Z", "daily_units_sold": 44.0, "on_hand_qty": 258, "in_transit_qty": 200, "valid": true},
+        {"ts": "2026-02-06T00:00:00Z", "daily_units_sold": 46.0, "on_hand_qty": 212, "in_transit_qty": 200, "valid": true}
+      ]
+    },
+    {
+      "sku_id": "SKU-NGB-2106-B",
+      "seller_id": "SLR-BETA",
+      "port_code": "NGB_BOND",
+      "category_code": "supplements",
+      "hs_code": "21069090",
+      "duty_rate": 0.119,
+      "declared_value_cny": 218.0,
+      "source_version": "v1",
+      "observed_clearance_hours": 10.4,
+      "observed_observations": 4,
+      "raw_logit": 1.15,
+      "sequence": [
+        {"ts": "2026-02-04T00:00:00Z", "daily_units_sold": 18.0, "on_hand_qty": 190, "in_transit_qty": 60, "valid": true},
+        {"ts": "2026-02-05T00:00:00Z", "daily_units_sold": 21.0, "on_hand_qty": 169, "in_transit_qty": 60, "valid": true}
+      ]
+    },
+    {
+      "sku_id": "SKU-HGH-0402-CONST",
+      "seller_id": "SLR-GAMMA",
+      "port_code": "HGH_BOND",
+      "category_code": "milk_powder",
+      "hs_code": "04022100",
+      "duty_rate": 0.091,
+      "declared_value_cny": 245.0,
+      "source_version": "v2",
+      "observed_clearance_hours": 11.8,
+      "observed_observations": 5,
+      "raw_logit": 1.4,
+      "sequence": [
+        {"ts": "2026-02-01T00:00:00Z", "daily_units_sold": 25.0, "on_hand_qty": 300, "in_transit_qty": 0, "valid": true},
+        {"ts": "2026-02-02T00:00:00Z", "daily_units_sold": 25.0, "on_hand_qty": 275, "in_transit_qty": 0, "valid": true},
+        {"ts": "2026-02-03T00:00:00Z", "daily_units_sold": 25.0, "on_hand_qty": 250, "in_transit_qty": 100, "valid": true},
+        {"ts": "2026-02-04T00:00:00Z", "daily_units_sold": 25.0, "on_hand_qty": 225, "in_transit_qty": 100, "valid": true}
+      ]
+    },
+    {
+      "sku_id": "SKU-CGO-COLD-01",
+      "seller_id": "SLR-NEW",
+      "port_code": "CGO_BOND",
+      "category_code": "cosmetics",
+      "hs_code": "33042000",
+      "duty_rate": 0.245,
+      "declared_value_cny": 188.0,
+      "source_version": "v1",
+      "observed_clearance_hours": null,
+      "observed_observations": 0,
+      "raw_logit": 0.45,
+      "sequence": [
+        {"ts": "2026-02-06T00:00:00Z", "daily_units_sold": 6.0, "on_hand_qty": 80, "in_transit_qty": 40, "valid": true}
+      ]
+    },
+    {
+      "sku_id": "SKU-CAN-1901-MAT",
+      "seller_id": "SLR-DELTA",
+      "port_code": "CAN_BOND",
+      "category_code": "maternal_care",
+      "hs_code": "19011010",
+      "duty_rate": 0.091,
+      "declared_value_cny": 159.0,
+      "source_version": "v2",
+      "observed_clearance_hours": 7.8,
+      "observed_observations": 7,
+      "raw_logit": 2.05,
+      "sequence": [
+        {"ts": "2026-02-01T00:00:00Z", "daily_units_sold": 52.0, "on_hand_qty": 610, "in_transit_qty": 150, "valid": true},
+        {"ts": "2026-02-02T00:00:00Z", "daily_units_sold": 49.0, "on_hand_qty": 561, "in_transit_qty": 150, "valid": true},
+        {"ts": "2026-02-03T00:00:00Z", "daily_units_sold": 55.0, "on_hand_qty": 506, "in_transit_qty": 150, "valid": true},
+        {"ts": "2026-02-04T00:00:00Z", "daily_units_sold": 58.0, "on_hand_qty": 448, "in_transit_qty": 250, "valid": true},
+        {"ts": "2026-02-05T00:00:00Z", "daily_units_sold": 60.0, "on_hand_qty": 388, "in_transit_qty": 250, "valid": true},
+        {"ts": "2026-02-06T00:00:00Z", "daily_units_sold": 57.0, "on_hand_qty": 331, "in_transit_qty": 250, "valid": true},
+        {"ts": "2026-02-07T00:00:00Z", "daily_units_sold": 63.0, "on_hand_qty": 268, "in_transit_qty": 250, "valid": true},
+        {"ts": "2026-02-08T00:00:00Z", "daily_units_sold": 65.0, "on_hand_qty": 203, "in_transit_qty": 250, "valid": true}
+      ]
+    },
+    {
+      "sku_id": "SKU-NGB-8509-OOD",
+      "seller_id": "SLR-EPSILON",
+      "port_code": "NGB_BOND",
+      "category_code": "small_appliances",
+      "hs_code": "85098090",
+      "duty_rate": 0.48,
+      "declared_value_cny": 1950.0,
+      "source_version": "v1",
+      "observed_clearance_hours": 148.0,
+      "observed_observations": 2,
+      "raw_logit": 4.9,
+      "sequence": [
+        {"ts": "2026-02-05T00:00:00Z", "daily_units_sold": 100001.0, "on_hand_qty": 120, "in_transit_qty": 0, "valid": true},
+        {"ts": "2026-02-06T00:00:00Z", "daily_units_sold": 100003.0, "on_hand_qty": 118, "in_transit_qty": 0, "valid": true},
+        {"ts": "2026-02-07T00:00:00Z", "daily_units_sold": 100002.0, "on_hand_qty": 116, "in_transit_qty": 0, "valid": true}
+      ]
+    },
+    {
+      "sku_id": "SKU-SZX-2106-C",
+      "seller_id": "SLR-ZETA",
+      "port_code": "SZX_BOND",
+      "category_code": "supplements",
+      "hs_code": "21069090",
+      "duty_rate": 0.119,
+      "declared_value_cny": 260.0,
+      "source_version": "v2",
+      "observed_clearance_hours": 9.3,
+      "observed_observations": 5,
+      "raw_logit": 1.35,
+      "sequence": [
+        {"ts": "2026-02-03T00:00:00Z", "daily_units_sold": 15.0, "on_hand_qty": 180, "in_transit_qty": 50, "valid": true},
+        {"ts": "2026-02-04T00:00:00Z", "daily_units_sold": 16.5, "on_hand_qty": 164, "in_transit_qty": 50, "valid": true},
+        {"ts": "2026-02-05T00:00:00Z", "daily_units_sold": 17.0, "on_hand_qty": 147, "in_transit_qty": 50, "valid": true},
+        {"ts": "2026-02-06T00:00:00Z", "daily_units_sold": 19.0, "on_hand_qty": 128, "in_transit_qty": 80, "valid": true},
+        {"ts": "2026-02-07T00:00:00Z", "daily_units_sold": 18.5, "on_hand_qty": 110, "in_transit_qty": 80, "valid": true}
+      ]
+    },
+    {
+      "sku_id": "SKU-UNKNOWN-PORT-Z",
+      "seller_id": "SLR-OMEGA",
+      "port_code": "XMN_BOND",
+      "category_code": "pet_nutrition",
+      "hs_code": "23091090",
+      "duty_rate": 0.119,
+      "declared_value_cny": 145.0,
+      "source_version": "v1",
+      "observed_clearance_hours": null,
+      "observed_observations": 0,
+      "raw_logit": 0.1,
+      "sequence": [
+        {"ts": "2026-02-07T00:00:00Z", "daily_units_sold": 4.0, "on_hand_qty": 64, "in_transit_qty": 0, "valid": true}
+      ]
+    }
+  ]
+}

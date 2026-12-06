@@ -1,0 +1,20 @@
+{
+  "service_name": "customs_bond_feats",
+  "default_target_version": "v2",
+  "normalization_eps": 1e-8,
+  "oof_prior_weight": 5.0,
+  "psi_bin_smoothing_eps": 1e-4,
+  "psi_warn_threshold": 0.1,
+  "psi_critical_threshold": 0.25,
+  "ood_diag_mahalanobis_threshold": 4.2,
+  "ood_energy_threshold": -0.35,
+  "port_shrinkage_k": 4.0,
+  "min_direct_observations": 3,
+  "network_prior_clearance_hours": 14.5,
+  "network_prior_turnover_rate": 0.18,
+  "network_prior_duty_rate": 0.119,
+  "max_sequence_window": 14,
+  "batch_invariance_atol": 1e-6,
+  "state_db_filename": "customs_bond_state.db",
+  "manifest_export_filename": "latest_manifest.json"
+}

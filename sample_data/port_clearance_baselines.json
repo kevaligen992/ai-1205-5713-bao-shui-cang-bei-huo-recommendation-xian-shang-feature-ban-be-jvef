@@ -1,0 +1,95 @@
+{
+  "baselines": [
+    {
+      "port_code": "HGH_BOND",
+      "category_code": "cosmetics",
+      "schema_version": "v2",
+      "effective_window_start": "2026-01-01T00:00:00Z",
+      "effective_window_end": "2027-01-01T00:00:00Z",
+      "sample_count": 420,
+      "median_clearance_hours": 8.4,
+      "p90_clearance_hours": 16.2,
+      "baseline_turnover_rate": 0.24,
+      "baseline_duty_rate": 0.231,
+      "confidence_weight": 0.92
+    },
+    {
+      "port_code": "HGH_BOND",
+      "category_code": "milk_powder",
+      "schema_version": "v2",
+      "effective_window_start": "2026-01-01T00:00:00Z",
+      "effective_window_end": "2027-01-01T00:00:00Z",
+      "sample_count": 310,
+      "median_clearance_hours": 11.6,
+      "p90_clearance_hours": 21.0,
+      "baseline_turnover_rate": 0.29,
+      "baseline_duty_rate": 0.091,
+      "confidence_weight": 0.89
+    },
+    {
+      "port_code": "NGB_BOND",
+      "category_code": "supplements",
+      "schema_version": "v2",
+      "effective_window_start": "2026-01-01T00:00:00Z",
+      "effective_window_end": "2027-01-01T00:00:00Z",
+      "sample_count": 285,
+      "median_clearance_hours": 9.8,
+      "p90_clearance_hours": 18.5,
+      "baseline_turnover_rate": 0.21,
+      "baseline_duty_rate": 0.119,
+      "confidence_weight": 0.88
+    },
+    {
+      "port_code": "NGB_BOND",
+      "category_code": "small_appliances",
+      "schema_version": "v2",
+      "effective_window_start": "2026-01-01T00:00:00Z",
+      "effective_window_end": "2027-01-01T00:00:00Z",
+      "sample_count": 195,
+      "median_clearance_hours": 14.2,
+      "p90_clearance_hours": 28.4,
+      "baseline_turnover_rate": 0.14,
+      "baseline_duty_rate": 0.165,
+      "confidence_weight": 0.84
+    },
+    {
+      "port_code": "CGO_BOND",
+      "category_code": "cosmetics",
+      "schema_version": "v2",
+      "effective_window_start": "2026-01-01T00:00:00Z",
+      "effective_window_end": "2027-01-01T00:00:00Z",
+      "sample_count": 260,
+      "median_clearance_hours": 10.1,
+      "p90_clearance_hours": 19.7,
+      "baseline_turnover_rate": 0.22,
+      "baseline_duty_rate": 0.245,
+      "confidence_weight": 0.87
+    },
+    {
+      "port_code": "CAN_BOND",
+      "category_code": "maternal_care",
+      "schema_version": "v2",
+      "effective_window_start": "2026-01-01T00:00:00Z",
+      "effective_window_end": "2027-01-01T00:00:00Z",
+      "sample_count": 340,
+      "median_clearance_hours": 7.9,
+      "p90_clearance_hours": 14.8,
+      "baseline_turnover_rate": 0.31,
+      "baseline_duty_rate": 0.091,
+      "confidence_weight": 0.91
+    },
+    {
+      "port_code": "SZX_BOND",
+      "category_code": "supplements",
+      "schema_version": "v2",
+      "effective_window_start": "2026-01-01T00:00:00Z",
+      "effective_window_end": "2027-01-01T00:00:00Z",
+      "sample_count": 175,
+      "median_clearance_hours": 9.1,
+      "p90_clearance_hours": 17.6,
+      "baseline_turnover_rate": 0.19,
+      "baseline_duty_rate": 0.119,
+      "confidence_weight": 0.83
+    }
+  ]
+}

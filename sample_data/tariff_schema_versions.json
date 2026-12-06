@@ -1,0 +1,73 @@
+{
+  "versions": [
+    {
+      "schema_version": "v1",
+      "state_version": 1,
+      "effective_start": "2025-01-01T00:00:00Z",
+      "effective_end": "2026-01-01T00:00:00Z",
+      "status": "retired",
+      "normalization_eps": 1e-8,
+      "feature_columns": [
+        "turnover_welford_mean",
+        "turnover_welford_std",
+        "masked_last_velocity",
+        "days_of_supply",
+        "oof_clearance_hours",
+        "normalized_duty_z",
+        "imputed_clearance_hours",
+        "fallback_confidence"
+      ],
+      "buckets": [
+        {"bucket_id": "v1_b0", "label": "zero_exempt", "lower_rate": 0.0, "upper_rate": 0.05, "quantile_low": 0.0, "quantile_high": 0.2},
+        {"bucket_id": "v1_b1", "label": "low_bonded", "lower_rate": 0.05, "upper_rate": 0.1, "quantile_low": 0.2, "quantile_high": 0.4},
+        {"bucket_id": "v1_b2", "label": "standard_cbec", "lower_rate": 0.1, "upper_rate": 0.18, "quantile_low": 0.4, "quantile_high": 0.65},
+        {"bucket_id": "v1_b3", "label": "mid_luxury", "lower_rate": 0.18, "upper_rate": 0.28, "quantile_low": 0.65, "quantile_high": 0.85},
+        {"bucket_id": "v1_b4", "label": "high_excise", "lower_rate": 0.28, "upper_rate": 0.5, "quantile_low": 0.85, "quantile_high": 1.0}
+      ]
+    },
+    {
+      "schema_version": "v2",
+      "state_version": 2,
+      "effective_start": "2026-01-01T00:00:00Z",
+      "effective_end": "2027-01-01T00:00:00Z",
+      "status": "active",
+      "normalization_eps": 1e-8,
+      "feature_columns": [
+        "turnover_welford_mean",
+        "turnover_welford_std",
+        "masked_last_velocity",
+        "days_of_supply",
+        "oof_clearance_hours",
+        "normalized_duty_z",
+        "imputed_clearance_hours",
+        "fallback_confidence"
+      ],
+      "buckets": [
+        {"bucket_id": "v2_b0", "label": "zero_duty_band", "lower_rate": 0.0, "upper_rate": 0.03, "quantile_low": 0.0, "quantile_high": 0.12},
+        {"bucket_id": "v2_b1", "label": "essential_maternal", "lower_rate": 0.03, "upper_rate": 0.07, "quantile_low": 0.12, "quantile_high": 0.26},
+        {"bucket_id": "v2_b2", "label": "cbec_91_tier", "lower_rate": 0.07, "upper_rate": 0.105, "quantile_low": 0.26, "quantile_high": 0.42},
+        {"bucket_id": "v2_b3", "label": "cbec_119_tier", "lower_rate": 0.105, "upper_rate": 0.14, "quantile_low": 0.42, "quantile_high": 0.58},
+        {"bucket_id": "v2_b4", "label": "health_appliance", "lower_rate": 0.14, "upper_rate": 0.2, "quantile_low": 0.58, "quantile_high": 0.72},
+        {"bucket_id": "v2_b5", "label": "skincare_mid", "lower_rate": 0.2, "upper_rate": 0.26, "quantile_low": 0.72, "quantile_high": 0.84},
+        {"bucket_id": "v2_b6", "label": "cosmetics_high", "lower_rate": 0.26, "upper_rate": 0.35, "quantile_low": 0.84, "quantile_high": 0.94},
+        {"bucket_id": "v2_b7", "label": "luxury_excise_cap", "lower_rate": 0.35, "upper_rate": 0.5, "quantile_low": 0.94, "quantile_high": 1.0}
+      ]
+    }
+  ],
+  "upgrade_candidate": {
+    "target_version": "v2.1-2026h2",
+    "effective_start": "2027-01-01T00:00:00Z",
+    "effective_end": "2028-01-01T00:00:00Z",
+    "reason": "HS 2026 mid-year bonded cosmetics & supplement bracket refinement",
+    "buckets": [
+      {"bucket_id": "v21_b0", "label": "zero_duty_band", "lower_rate": 0.0, "upper_rate": 0.025, "quantile_low": 0.0, "quantile_high": 0.11},
+      {"bucket_id": "v21_b1", "label": "essential_maternal", "lower_rate": 0.025, "upper_rate": 0.068, "quantile_low": 0.11, "quantile_high": 0.25},
+      {"bucket_id": "v21_b2", "label": "cbec_91_tier", "lower_rate": 0.068, "upper_rate": 0.105, "quantile_low": 0.25, "quantile_high": 0.42},
+      {"bucket_id": "v21_b3", "label": "cbec_119_tier", "lower_rate": 0.105, "upper_rate": 0.145, "quantile_low": 0.42, "quantile_high": 0.59},
+      {"bucket_id": "v21_b4", "label": "health_appliance", "lower_rate": 0.145, "upper_rate": 0.21, "quantile_low": 0.59, "quantile_high": 0.74},
+      {"bucket_id": "v21_b5", "label": "skincare_mid", "lower_rate": 0.21, "upper_rate": 0.27, "quantile_low": 0.74, "quantile_high": 0.85},
+      {"bucket_id": "v21_b6", "label": "cosmetics_high", "lower_rate": 0.27, "upper_rate": 0.36, "quantile_low": 0.85, "quantile_high": 0.945},
+      {"bucket_id": "v21_b7", "label": "luxury_excise_cap", "lower_rate": 0.36, "upper_rate": 0.5, "quantile_low": 0.945, "quantile_high": 1.0}
+    ]
+  }
+}

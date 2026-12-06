@@ -1,0 +1,19 @@
+services:
+  customs-bond-feats:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-18613}:8000"
+    environment:
+      PORT: "8000"
+      PYTHONPATH: "/app/src"
+      CUSTOMS_BOND_STATE_DIR: "${CUSTOMS_BOND_STATE_DIR:-/tmp/customs_bond_feats_state}"
+      CUSTOMS_BOND_CONFIG: "/app/configs/customs_feature_config.json"
+      CUSTOMS_BOND_SAMPLE_DIR: "/app/sample_data"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
