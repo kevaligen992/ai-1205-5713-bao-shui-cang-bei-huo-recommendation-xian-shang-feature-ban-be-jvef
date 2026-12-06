@@ -38,6 +38,24 @@ def _build_parser() -> argparse.ArgumentParser:
 
     journal_parser = subparsers.add_parser("inspect-journal", help="Inspect WAL journal events and manifest")
     journal_parser.add_argument("--limit", type=int, default=20)
+
+    deliver_parser = subparsers.add_parser(
+        "deliver",
+        help="Gate a restock batch on bundled SKU stream and print deliver/defer split",
+    )
+    deliver_parser.add_argument("--as-of-ts", required=True, help="Delivery instant (ISO-8601 UTC)")
+    deliver_parser.add_argument("--batch-id", default=None)
+    deliver_parser.add_argument(
+        "--pre-register-candidate",
+        action="store_true",
+        help="Pre-register the bundled v2.1 candidate before gating",
+    )
+    deliver_parser.add_argument("--json", action="store_true", help="Emit full JSON payload")
+
+    replay_parser = subparsers.add_parser(
+        "replay-delivery", help="Reproduce a previously delivered frame after rollback/restart"
+    )
+    replay_parser.add_argument("--delivery-id", required=True)
     return parser
 
 
@@ -116,6 +134,82 @@ def main(argv: Sequence[str] | None = None) -> int:
         summary["quarantine"] = [q.to_dict() for q in pipeline.journal.list_quarantine(limit=args.limit)]
         _print_json(summary)
         return 0
+
+    if args.command == "deliver":
+        from pathlib import Path as _Path
+
+        from customs_bond_feats.core.bond_sqlite import load_json_file as _load_json
+
+        if args.pre_register_candidate:
+            schema_data = _load_json(_Path(pipeline.sample_dir) / "tariff_schema_versions.json")
+            cand = schema_data["upgrade_candidate"]
+            active = pipeline.registry.get_active_schema()
+            pre_req = SchemaUpgradeRequest(
+                target_version=str(cand["target_version"]),
+                expected_state_version=active.state_version,
+                effective_start=str(cand["effective_start"]),
+                effective_end=str(cand["effective_end"]),
+                buckets=tuple(
+                    TariffBucketSpec(
+                        bucket_id=b["bucket_id"],
+                        label=b["label"],
+                        lower_rate=float(b["lower_rate"]),
+                        upper_rate=float(b["upper_rate"]),
+                        quantile_low=float(b["quantile_low"]),
+                        quantile_high=float(b["quantile_high"]),
+                    )
+                    for b in cand["buckets"]
+                ),
+                feature_columns=active.feature_columns,
+                normalization_eps=active.normalization_eps,
+                reason=str(cand["reason"]),
+            )
+            pipeline.pre_register_schema(pre_req)
+
+        stream_data = _load_json(_Path(pipeline.sample_dir) / "bonded_turnover_stream.json")
+        raw_items = [
+            {
+                "sku_id": s["sku_id"],
+                "seller_id": s["seller_id"],
+                "port_code": s["port_code"],
+                "category_code": s["category_code"],
+                "hs_code": s["hs_code"],
+                "duty_rate": s["duty_rate"],
+                "declared_value_cny": s["declared_value_cny"],
+                "source_version": s["source_version"],
+                "sequence": s["sequence"],
+                "observed_clearance_hours": s["observed_clearance_hours"],
+                "observed_observations": s["observed_observations"],
+                "raw_logit": s["raw_logit"],
+                "event_ts": s["sequence"][-1]["ts"],
+            }
+            for s in stream_data["sku_stream"]
+        ]
+        result = pipeline.deliver_restock_batch(
+            raw_items,
+            as_of_ts=args.as_of_ts,
+            batch_id=args.batch_id,
+            events=stream_data["clearance_events"],
+        )
+        if args.json:
+            _print_json(result)
+        else:
+            delivery = result["delivery"]
+            print(
+                f"[deliver] batch={delivery['batch_id']} schema={delivery['schema_version']} "
+                f"hash={delivery['schema_hash']} delivered={delivery['delivered_count']}/"
+                f"{delivery['total_items']} deferred={delivery['blocked_count']}"
+            )
+            for row in result["delivered"]:
+                print(f"  SHIP {row['sku_id']}")
+            for row in result["deferred"]:
+                print(f"  DEFER {row['sku_id']} reason={','.join(row['reason_codes'])}")
+        return 0
+
+    if args.command == "replay-delivery":
+        replay = pipeline.reproduce_delivered_frame(args.delivery_id)
+        _print_json(replay)
+        return 0 if replay["reproducible"] else 3
 
     return 1
 

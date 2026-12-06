@@ -168,6 +168,90 @@ class TestBondSchemaRegistry(unittest.TestCase):
         with self.assertRaises(ValueError):
             EffectiveWindow("2026-05-01T00:00:00Z", "2026-05-01T00:00:00Z").validate()
 
+    def test_pre_register_keeps_head_and_defers_activation(self) -> None:
+        receipt = self.service.pre_register_schema(
+            SchemaUpgradeRequest(
+                target_version="v3",
+                expected_state_version=2,
+                effective_start="2027-01-01T00:00:00Z",
+                effective_end="2028-01-01T00:00:00Z",
+                buckets=_sample_buckets("v3", 8),
+                feature_columns=self.cols,
+            )
+        )
+        self.assertTrue(receipt.committed)
+        self.assertEqual(receipt.new_status, "pending")
+        self.assertEqual(receipt.state_version, 2)
+        self.assertEqual(self.service.get_active_schema().schema_version, "v2")
+        # pending version is excluded from point-in-time resolution inside its window.
+        with self.assertRaises(LookupError):
+            self.service.resolve_version_at("2027-06-01T00:00:00Z")
+
+    def test_activate_promotes_pending_version_under_optimistic_lock(self) -> None:
+        pre = self.service.pre_register_schema(
+            SchemaUpgradeRequest(
+                target_version="v3",
+                expected_state_version=2,
+                effective_start="2027-01-01T00:00:00Z",
+                effective_end="2028-01-01T00:00:00Z",
+                buckets=_sample_buckets("v3", 8),
+                feature_columns=self.cols,
+            )
+        )
+        self.assertTrue(pre.committed)
+        activated = self.service.activate_schema("v3", 2)
+        self.assertTrue(activated.committed)
+        self.assertEqual(activated.new_status, "active")
+        self.assertEqual(activated.state_version, 3)
+        self.assertEqual(self.service.get_active_schema().schema_version, "v3")
+        self.assertEqual(self.service.get_active_schema().state_version, 3)
+
+    def test_rollback_restores_head_and_marks_abandoned_withdrawn(self) -> None:
+        from customs_bond_feats.bond_schema_registry import SchemaRollbackRequest
+
+        self.service.pre_register_schema(
+            SchemaUpgradeRequest(
+                target_version="v3",
+                expected_state_version=2,
+                effective_start="2027-01-01T00:00:00Z",
+                effective_end="2028-01-01T00:00:00Z",
+                buckets=_sample_buckets("v3", 8),
+                feature_columns=self.cols,
+            )
+        )
+        self.service.activate_schema("v3", 2)
+        rollback = self.service.rollback_schema(
+            SchemaRollbackRequest(target_version="v2", expected_state_version=3)
+        )
+        self.assertTrue(rollback.committed)
+        self.assertEqual(rollback.new_version, "v2")
+        self.assertEqual(rollback.state_version, 4)
+        self.assertEqual(self.service.get_active_schema().schema_version, "v2")
+        self.assertEqual(self.service.get_version("v3").status, "withdrawn")
+        # withdrawn version never claims its declared window during point-in-time resolution.
+        self.assertEqual(self.service.serving_version_at("2027-06-01T00:00:00Z").schema_version, "v2")
+
+    def test_stale_rollback_rejected(self) -> None:
+        from customs_bond_feats.bond_schema_registry import SchemaRollbackRequest
+
+        self.service.pre_register_schema(
+            SchemaUpgradeRequest(
+                target_version="v3",
+                expected_state_version=2,
+                effective_start="2027-01-01T00:00:00Z",
+                effective_end="2028-01-01T00:00:00Z",
+                buckets=_sample_buckets("v3", 8),
+                feature_columns=self.cols,
+            )
+        )
+        self.service.activate_schema("v3", 2)
+        stale = self.service.rollback_schema(
+            SchemaRollbackRequest(target_version="v2", expected_state_version=1)
+        )
+        self.assertFalse(stale.committed)
+        self.assertEqual(stale.error_code, "ERR_STALE_SCHEMA_VERSION")
+        self.assertEqual(self.service.get_active_schema().schema_version, "v3")
+
 
 if __name__ == "__main__":
     unittest.main()

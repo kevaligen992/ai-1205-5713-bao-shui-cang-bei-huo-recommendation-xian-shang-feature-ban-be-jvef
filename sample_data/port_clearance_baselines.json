@@ -91,5 +91,48 @@
       "baseline_duty_rate": 0.119,
       "confidence_weight": 0.83
     }
+  ],
+  "version_baselines": [
+    {
+      "schema_version": "v2.1-2026h2",
+      "baselines": [
+        {
+          "port_code": "HGH_BOND",
+          "category_code": "cosmetics",
+          "effective_window_start": "2027-01-01T00:00:00Z",
+          "effective_window_end": "2028-01-01T00:00:00Z",
+          "sample_count": 455,
+          "median_clearance_hours": 8.1,
+          "p90_clearance_hours": 15.6,
+          "baseline_turnover_rate": 0.25,
+          "baseline_duty_rate": 0.238,
+          "confidence_weight": 0.93
+        },
+        {
+          "port_code": "HGH_BOND",
+          "category_code": "milk_powder",
+          "effective_window_start": "2027-01-01T00:00:00Z",
+          "effective_window_end": "2028-01-01T00:00:00Z",
+          "sample_count": 322,
+          "median_clearance_hours": 11.2,
+          "p90_clearance_hours": 20.4,
+          "baseline_turnover_rate": 0.3,
+          "baseline_duty_rate": 0.093,
+          "confidence_weight": 0.9
+        },
+        {
+          "port_code": "NGB_BOND",
+          "category_code": "supplements",
+          "effective_window_start": "2027-01-01T00:00:00Z",
+          "effective_window_end": "2028-01-01T00:00:00Z",
+          "sample_count": 301,
+          "median_clearance_hours": 9.4,
+          "p90_clearance_hours": 17.9,
+          "baseline_turnover_rate": 0.22,
+          "baseline_duty_rate": 0.121,
+          "confidence_weight": 0.89
+        }
+      ]
+    }
   ]
 }

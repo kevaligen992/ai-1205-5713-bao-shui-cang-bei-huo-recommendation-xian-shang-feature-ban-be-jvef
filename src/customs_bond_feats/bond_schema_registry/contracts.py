@@ -125,6 +125,35 @@ class SchemaUpgradeReceipt:
         return asdict(self)
 
 
+@dataclass(frozen=True, slots=True)
+class SchemaLifecycleReceipt:
+    """Structured result of a pre-registration, activation, or rollback lifecycle change."""
+
+    committed: bool
+    action: str
+    previous_version: str
+    previous_hash: str
+    new_version: str
+    new_hash: str
+    state_version: int
+    new_status: str
+    invalidated_modules: tuple[str, ...] = field(default_factory=tuple)
+    error_code: str = "OK"
+    message: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class SchemaRollbackRequest:
+    """Optimistic request to restore a previously registered version as the serving head."""
+
+    target_version: str
+    expected_state_version: int
+    reason: str = "schema_rollback"
+
+
 def compute_schema_hash(
     schema_version: str,
     buckets: tuple[TariffBucketSpec, ...],

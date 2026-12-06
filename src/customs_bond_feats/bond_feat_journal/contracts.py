@@ -58,3 +58,44 @@ class QuarantineItem:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveredFrameRecord:
+    """Immutable snapshot of one delivered feature frame enabling post-restart replay."""
+
+    delivery_id: str
+    batch_id: str
+    sku_id: str
+    schema_version: str
+    schema_hash: str
+    baseline_schema_hash: str
+    tariff_source_version: str
+    input_digest: str
+    frame_digest: str
+    status_code: str
+    input_json: str
+    created_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class BatchDeliveryManifest:
+    """Per-batch delivery manifest recording the shared caliber that produced it."""
+
+    batch_id: str
+    schema_version: str
+    schema_hash: str
+    as_of_ts: str
+    total_items: int
+    delivered_count: int
+    blocked_count: int
+    batch_digest: str
+    decision_json: str
+    created_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+

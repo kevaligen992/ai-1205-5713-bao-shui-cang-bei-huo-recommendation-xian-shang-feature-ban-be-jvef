@@ -10,6 +10,7 @@ from typing import Any, Sequence
 from customs_bond_feats.bond_feat_journal import BondFeatJournalService
 from customs_bond_feats.bond_schema_registry import (
     BondSchemaRegistryService,
+    SchemaRollbackRequest,
     SchemaUpgradeReceipt,
     SchemaUpgradeRequest,
     SchemaVersionRecord,
@@ -31,6 +32,10 @@ from customs_bond_feats.restock_feature_packer import (
     RestockFeaturePackerService,
     SkuPackInput,
     SkuTurnoverSequencePoint,
+)
+from customs_bond_feats.restock_delivery_gate import (
+    DeliveryItem,
+    RestockDeliveryGateService,
 )
 from customs_bond_feats.tariff_bin_bridge import (
     TariffBinBridgeService,
@@ -104,6 +109,16 @@ class CustomsFeaturePipeline:
             store=self.store,
             manifest_filename=str(self.config.get("manifest_export_filename", "latest_manifest.json")),
         )
+        self.delivery_gate = RestockDeliveryGateService(
+            registry=self.registry,
+            bin_bridge=self.bin_bridge,
+            port_fallback=self.port_fallback,
+            packer=self.packer,
+            psi_monitor=self.psi_monitor,
+            journal=self.journal,
+            config=self.config,
+        )
+        self._oof_by_port_cat: dict[tuple[str, str], float] | None = None
 
         self._wire_invalidation_hooks()
         self._bootstrap_datasets()
@@ -115,28 +130,53 @@ class CustomsFeaturePipeline:
         )
         self.registry.register_invalidation_hook(
             "port_baseline_fallback",
-            lambda new_hash, _ver, reason: self._propagate_port_schema(new_hash, reason),
+            lambda new_hash, new_ver, reason: self._propagate_port_schema(new_hash, new_ver, reason),
         )
         self.registry.register_invalidation_hook(
             "restock_feature_packer",
             lambda new_hash, _ver, reason: self.packer.invalidate_cache(new_hash, reason),
         )
 
-    def _propagate_port_schema(self, new_hash: str, reason: str) -> str:
-        active = self.registry.get_active_schema()
-        self.port_fallback.rebind_schema_hash(
-            new_hash,
-            new_effective_end=active.effective_window.end_ts,
-        )
+    def _propagate_port_schema(self, new_hash: str, new_version: str, reason: str) -> str:
+        # Prefer the declared, possibly-partial baseline set for the promoted version.
+        # Only clone the previous baselines when the version ships no set AND the target
+        # hash has no records yet (a rollback to an existing version must not overwrite it).
+        if self.port_fallback.records_for_schema(new_hash):
+            self.port_fallback.invalidate_cache(new_hash, reason=reason)
+            return f"port_baseline_fallback:{reason}"
+
+        declared = getattr(self, "_baselines_by_version", {}).get(new_version)
+        if declared is not None:
+            self.port_fallback.load_baselines(declared["baselines"], schema_hash=new_hash)
+            self.port_fallback.invalidate_cache(new_hash, reason=reason)
+        else:
+            active = self.registry.get_active_schema()
+            self.port_fallback.rebind_schema_hash(
+                new_hash,
+                new_effective_end=active.effective_window.end_ts,
+            )
         return f"port_baseline_fallback:{reason}"
 
     def _bootstrap_datasets(self) -> None:
         schemas_data = load_json_file(self.sample_dir / "tariff_schema_versions.json")
         self.registry.bootstrap_from_dicts(schemas_data["versions"])
-        active = self.registry.get_active_schema()
 
-        baselines_data = load_json_file(self.sample_dir / "port_clearance_baselines.json")
-        self.port_fallback.load_baselines(baselines_data["baselines"], schema_hash=active.schema_hash)
+        self._baselines_data = load_json_file(self.sample_dir / "port_clearance_baselines.json")
+        self._baselines_by_version = {
+            str(item["schema_version"]): item
+            for item in self._baselines_data.get("version_baselines", [])
+        }
+        active = self.registry.get_active_schema()
+        self.port_fallback.load_baselines(self._baselines_data["baselines"], schema_hash=active.schema_hash)
+
+        # Re-hydrate declared per-version baselines for every registered (possibly
+        # pre-registered) version so a restart preserves the rollout state.
+        for record in self.registry.list_versions():
+            if record.schema_version == active.schema_version:
+                continue
+            declared = self._baselines_by_version.get(record.schema_version)
+            if declared is not None:
+                self.port_fallback.load_baselines(declared["baselines"], schema_hash=record.schema_hash)
 
         stream_data = load_json_file(self.sample_dir / "bonded_turnover_stream.json")
         self.bin_bridge.fit_duty_stats(stream_data["reference_duty_rates"], eps=active.normalization_eps)
@@ -197,6 +237,140 @@ class CustomsFeaturePipeline:
                 status=receipt.error_code,
             )
         return receipt
+
+    def pre_register_schema(self, request: SchemaUpgradeRequest) -> Any:
+        """Pre-register a future tax-rule version so in-flight cargo keeps the old baseline."""
+        receipt = self.registry.pre_register_schema(request)
+        # Stage whatever baselines the new version has prepared so far (may be partial).
+        # Missing ports intentionally yield no records -> their frames defer until ready.
+        declared = getattr(self, "_baselines_by_version", {}).get(request.target_version)
+        if receipt.committed and declared is not None:
+            self.port_fallback.load_baselines(declared["baselines"], schema_hash=receipt.new_hash)
+            self._baselines_by_version[request.target_version] = {
+                **declared,
+                "schema_hash": receipt.new_hash,
+            }
+        self.journal.append_event(
+            event_id=f"PRE-{request.target_version}-{receipt.new_hash[:8]}",
+            event_type="SCHEMA_PRE_REGISTERED",
+            schema_version=request.target_version,
+            schema_hash=receipt.new_hash,
+            module_name="bond_schema_registry",
+            detail=(
+                f"Pre-registered {request.target_version} effective "
+                f"[{request.effective_start}, {request.effective_end}); head unchanged"
+            ),
+            payload=receipt.to_dict(),
+            status=receipt.error_code,
+        )
+        return receipt
+
+    def rollback_schema(self, target_version: str, expected_state_version: int) -> Any:
+        """Roll the serving head back; already-delivered frames remain reproducible."""
+        receipt = self.registry.rollback_schema(
+            SchemaRollbackRequest(
+                target_version=target_version,
+                expected_state_version=expected_state_version,
+            )
+        )
+        self.journal.append_event(
+            event_id=f"RBK-{receipt.new_version}-{receipt.state_version}",
+            event_type="SCHEMA_ROLLBACK",
+            schema_version=receipt.new_version,
+            schema_hash=receipt.new_hash,
+            module_name="bond_schema_registry",
+            detail=(
+                f"Rolled back {receipt.previous_version}->{receipt.new_version}; "
+                f"invalidated={','.join(receipt.invalidated_modules)}"
+            ),
+            payload=receipt.to_dict(),
+            status=receipt.error_code,
+        )
+        return receipt
+
+    def deliver_restock_batch(
+        self,
+        raw_items: Sequence[dict[str, Any]],
+        as_of_ts: str,
+        batch_id: str | None = None,
+        events: Sequence[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Gate a restock batch: deliver ready frames now, defer the rest until baseline is ready."""
+        # Recompute leak-free OOF clearance hours from train-split events for this rollout snapshot.
+        if events is not None:
+            oof_events = self.oof_shield.events_from_dicts(events)
+            oof_rows, _ = self.oof_shield.encode_events(oof_events)
+            grouped: dict[tuple[str, str], list[float]] = {}
+            for row in oof_rows:
+                if row.split == "train":
+                    grouped.setdefault((row.port_code, row.category_code), []).append(
+                        row.oof_port_cat_mean_hours
+                    )
+            oof_by_port_cat = {
+                key: sum(vals) / float(len(vals)) for key, vals in grouped.items() if vals
+            }
+            self.delivery_gate.set_oof_lookup(oof_by_port_cat)
+        else:
+            self.delivery_gate.set_oof_lookup(None)
+
+        items = [
+            DeliveryItem(
+                sku_id=str(it["sku_id"]),
+                seller_id=str(it.get("seller_id", "SLR-DELIVERY")),
+                port_code=str(it["port_code"]),
+                category_code=str(it["category_code"]),
+                hs_code=str(it.get("hs_code", "33049900")),
+                duty_rate=float(it["duty_rate"]),
+                declared_value_cny=float(it.get("declared_value_cny", 100.0)),
+                source_version=str(it.get("source_version", "v1")),
+                sequence=tuple(it.get("sequence", [])),
+                observed_clearance_hours=(
+                    float(it["observed_clearance_hours"])
+                    if it.get("observed_clearance_hours") is not None
+                    else None
+                ),
+                observed_turnover_rate=(
+                    float(it["observed_turnover_rate"])
+                    if it.get("observed_turnover_rate") is not None
+                    else None
+                ),
+                observed_observations=int(it.get("observed_observations", 0)),
+                raw_logit=float(it.get("raw_logit", 0.5)),
+                event_ts=str(it.get("event_ts", "")),
+            )
+            for it in raw_items
+        ]
+
+        result = self.delivery_gate.deliver_batch(items, as_of_ts=as_of_ts, batch_id=batch_id)
+        return {
+            "delivery": result.to_dict(include_frames=True),
+            "delivered": [
+                {
+                    "sku_id": d.sku_id,
+                    "delivery_id": f"{result.batch_id}:{d.sku_id}",
+                    "status_code": d.status_code,
+                    "schema_version": d.schema_version,
+                    "schema_hash": d.schema_hash,
+                    "baseline_schema_hash": d.baseline_schema_hash,
+                    "frame_digest": d.frame_digest,
+                }
+                for d in result.decisions
+                if d.deliverable
+            ],
+            "deferred": [
+                {
+                    "sku_id": d.sku_id,
+                    "status_code": d.status_code,
+                    "reason_codes": list(d.reason_codes),
+                }
+                for d in result.decisions
+                if not d.deliverable
+            ],
+        }
+
+    def reproduce_delivered_frame(self, delivery_id: str) -> dict[str, Any]:
+        """Verify a previously delivered frame is reproducible after rollback + restart."""
+        return self.delivery_gate.reproduce_delivered_frame(delivery_id).to_dict()
 
     def run_demo(self, upgrade_schema: bool = False) -> dict[str, Any]:
         """Run complete customs feature pipeline on bundled sample datasets."""

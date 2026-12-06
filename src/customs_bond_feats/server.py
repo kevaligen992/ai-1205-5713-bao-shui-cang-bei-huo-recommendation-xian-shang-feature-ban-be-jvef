@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Sequence
@@ -24,6 +25,10 @@ ROUTES_CATALOG: list[dict[str, str]] = [
     {"method": "GET", "path": "/routes", "description": "Available API routes catalog"},
     {"method": "GET", "path": "/api/v1/customs/schemas", "description": "List registered schema versions"},
     {"method": "POST", "path": "/api/v1/customs/schemas/upgrade", "description": "Optimistic schema upgrade & cache invalidation"},
+    {"method": "POST", "path": "/api/v1/customs/schemas/pre-register", "description": "Pre-register a future contract version (head unchanged)"},
+    {"method": "POST", "path": "/api/v1/customs/schemas/rollback", "description": "Roll the serving head back to a registered version"},
+    {"method": "POST", "path": "/api/v1/customs/delivery/batch", "description": "Gate a restock batch: deliver ready frames, defer the rest"},
+    {"method": "GET", "path": "/api/v1/customs/delivery/replay", "description": "Reproduce a delivered frame after rollback/restart (query delivery_id)"},
     {"method": "POST", "path": "/api/v1/customs/tariff/align", "description": "Align HS tariff rate across bucket versions"},
     {"method": "POST", "path": "/api/v1/customs/clearance/oof-audit", "description": "Encode point-in-time OOF clearance events"},
     {"method": "POST", "path": "/api/v1/customs/drift/evaluate", "description": "Compute PSI/KS drift and OOD score"},
@@ -95,6 +100,16 @@ def _make_handler(pipeline: CustomsFeaturePipeline) -> type[BaseHTTPRequestHandl
                     self._send_json(HTTPStatus.OK, summary)
                     return
 
+                if path == "/api/v1/customs/delivery/replay":
+                    query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+                    delivery_id = (query.get("delivery_id") or [""])[0]
+                    if not delivery_id:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "ERR_MISSING_DELIVERY_ID"})
+                        return
+                    replay = pipeline.reproduce_delivered_frame(delivery_id)
+                    self._send_json(HTTPStatus.OK, replay)
+                    return
+
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "ERR_ROUTE_NOT_FOUND", "path": path})
             except Exception as exc:
                 self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "ERR_INTERNAL", "detail": str(exc)})
@@ -138,6 +153,57 @@ def _make_handler(pipeline: CustomsFeaturePipeline) -> type[BaseHTTPRequestHandl
                     receipt = pipeline.upgrade_schema_and_propagate(req)
                     status = HTTPStatus.OK if receipt.upgraded else HTTPStatus.CONFLICT
                     self._send_json(status, receipt.to_dict())
+                    return
+
+                if path == "/api/v1/customs/schemas/pre-register":
+                    active = pipeline.registry.get_active_schema()
+                    raw_buckets = body.get("buckets")
+                    if raw_buckets:
+                        buckets = tuple(
+                            TariffBucketSpec(
+                                bucket_id=str(b["bucket_id"]),
+                                label=str(b["label"]),
+                                lower_rate=float(b["lower_rate"]),
+                                upper_rate=float(b["upper_rate"]),
+                                quantile_low=float(b["quantile_low"]),
+                                quantile_high=float(b["quantile_high"]),
+                            )
+                            for b in raw_buckets
+                        )
+                    else:
+                        buckets = active.buckets
+                    req = SchemaUpgradeRequest(
+                        target_version=str(body["target_version"]),
+                        expected_state_version=int(body["expected_state_version"]),
+                        effective_start=str(body["effective_start"]),
+                        effective_end=str(body["effective_end"]),
+                        buckets=buckets,
+                        feature_columns=tuple(body.get("feature_columns", active.feature_columns)),
+                        normalization_eps=float(body.get("normalization_eps", active.normalization_eps)),
+                        reason=str(body.get("reason", "api_schema_pre_register")),
+                    )
+                    receipt = pipeline.pre_register_schema(req)
+                    status = HTTPStatus.OK if receipt.committed else HTTPStatus.CONFLICT
+                    self._send_json(status, receipt.to_dict())
+                    return
+
+                if path == "/api/v1/customs/schemas/rollback":
+                    receipt = pipeline.rollback_schema(
+                        str(body["target_version"]),
+                        int(body["expected_state_version"]),
+                    )
+                    status = HTTPStatus.OK if receipt.committed else HTTPStatus.CONFLICT
+                    self._send_json(status, receipt.to_dict())
+                    return
+
+                if path == "/api/v1/customs/delivery/batch":
+                    result = pipeline.deliver_restock_batch(
+                        raw_items=body.get("items", []),
+                        as_of_ts=str(body["as_of_ts"]),
+                        batch_id=body.get("batch_id"),
+                        events=body.get("events"),
+                    )
+                    self._send_json(HTTPStatus.OK, result)
                     return
 
                 if path == "/api/v1/customs/tariff/align":

@@ -177,6 +177,76 @@ class TestPipelineE2E(unittest.TestCase):
         self.assertGreaterEqual(second["cache_stats"]["port_baseline_fallback"]["invalidations"], 1)
         self.assertGreaterEqual(second["cache_stats"]["restock_feature_packer"]["invalidations"], 1)
 
+    def test_http_delivery_gate_and_replay(self) -> None:
+        """HTTP delivery endpoint ships ready frames and replay reproduces them."""
+        stream = json.loads((Path(__file__).resolve().parent.parent / "sample_data" / "bonded_turnover_stream.json").read_text())
+        schema = json.loads((Path(__file__).resolve().parent.parent / "sample_data" / "tariff_schema_versions.json").read_text())
+        items = [
+            {
+                "sku_id": s["sku_id"],
+                "port_code": s["port_code"],
+                "category_code": s["category_code"],
+                "duty_rate": s["duty_rate"],
+                "source_version": s["source_version"],
+                "sequence": s["sequence"],
+                "observed_clearance_hours": s["observed_clearance_hours"],
+                "observed_observations": s["observed_observations"],
+                "raw_logit": s["raw_logit"],
+            }
+            for s in stream["sku_stream"]
+        ]
+
+        server = create_server(host="127.0.0.1", port=0, pipeline=self.pipeline)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def post(path: str, payload: dict) -> dict:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        try:
+            # v2 has full coverage: 7 ship, unknown port defers.
+            v2 = post("/api/v1/customs/delivery/batch", {
+                "items": items, "as_of_ts": "2026-12-06T00:00:00Z",
+                "events": stream["clearance_events"],
+            })
+            self.assertEqual(v2["delivery"]["schema_version"], "v2")
+            self.assertEqual(v2["delivery"]["delivered_count"], 7)
+
+            cand = schema["upgrade_candidate"]
+            pre = post("/api/v1/customs/schemas/pre-register", {
+                "target_version": cand["target_version"],
+                "expected_state_version": 2,
+                "effective_start": cand["effective_start"],
+                "effective_end": cand["effective_end"],
+                "buckets": cand["buckets"],
+            })
+            self.assertEqual(pre["new_status"], "pending")
+
+            v21 = post("/api/v1/customs/delivery/batch", {
+                "items": items, "as_of_ts": "2027-02-07T00:00:00Z",
+                "events": stream["clearance_events"], "batch_id": "HTTP-BATCH",
+            })
+            self.assertEqual(v21["delivery"]["schema_version"], "v2.1-2026h2")
+            self.assertEqual(v21["delivery"]["delivered_count"], 3)
+            delivery_id = v21["delivered"][0]["delivery_id"]
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/v1/customs/delivery/replay?delivery_id={delivery_id}", timeout=5
+            ) as resp:
+                replay = json.loads(resp.read().decode("utf-8"))
+            self.assertTrue(replay["reproducible"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

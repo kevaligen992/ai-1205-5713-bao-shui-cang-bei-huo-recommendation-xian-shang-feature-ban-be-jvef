@@ -14,6 +14,15 @@ from customs_bond_feats.restock_feature_packer.contracts import (
 from customs_bond_feats.restock_feature_packer.frame_assembler import assemble_sku_frame
 
 
+def stamp_frame_digest(frame: PackedFeatureFrame) -> PackedFeatureFrame:
+    """Return a copy of the frame carrying its reproducible, batch-invariant digest."""
+    from dataclasses import replace
+
+    digest = canonical_digest(frame.digest_payload())[:16]
+    return replace(frame, frame_digest=digest)
+
+
+
 class RestockFeaturePackerService:
     """Assembles padded batch feature frames invariant to sibling sequence lengths."""
 
@@ -35,10 +44,9 @@ class RestockFeaturePackerService:
         return f"restock_feature_packer:{reason}"
 
     def _ensure_schema_hash(self, schema_hash: str) -> None:
-        if not self._active_schema_hash:
-            self._active_schema_hash = schema_hash
-        elif self._active_schema_hash != schema_hash:
-            self.invalidate_cache(schema_hash, reason="schema_hash_mismatch")
+        # Track the most-recently seen hash for stats only; keys already carry schema_hash,
+        # so alternating old/new batches must not purge each other's cached frames.
+        self._active_schema_hash = schema_hash
 
     @staticmethod
     def _input_digest(item: SkuPackInput) -> str:
@@ -67,23 +75,26 @@ class RestockFeaturePackerService:
         cached = self._frame_cache.get(cache_key)
         if cached is not None:
             self._hits += 1
-            return PackedFeatureFrame(
-                sku_id=cached.sku_id,
-                schema_hash=cached.schema_hash,
-                seq_len_valid=cached.seq_len_valid,
-                seq_len_padded=cached.seq_len_padded,
-                sequence_mask=cached.sequence_mask,
-                padded_sales_seq=cached.padded_sales_seq,
-                turnover_welford_mean=cached.turnover_welford_mean,
-                turnover_welford_std=cached.turnover_welford_std,
-                masked_last_velocity=cached.masked_last_velocity,
-                days_of_supply=cached.days_of_supply,
-                feature_names=cached.feature_names,
-                feature_vector=cached.feature_vector,
-                fallback_tier=cached.fallback_tier,
-                is_ood=cached.is_ood,
-                cache_hit=True,
-                diagnostic_codes=cached.diagnostic_codes,
+            return stamp_frame_digest(
+                PackedFeatureFrame(
+                    sku_id=cached.sku_id,
+                    schema_hash=cached.schema_hash,
+                    seq_len_valid=cached.seq_len_valid,
+                    seq_len_padded=cached.seq_len_padded,
+                    sequence_mask=cached.sequence_mask,
+                    padded_sales_seq=cached.padded_sales_seq,
+                    turnover_welford_mean=cached.turnover_welford_mean,
+                    turnover_welford_std=cached.turnover_welford_std,
+                    masked_last_velocity=cached.masked_last_velocity,
+                    days_of_supply=cached.days_of_supply,
+                    feature_names=cached.feature_names,
+                    feature_vector=cached.feature_vector,
+                    fallback_tier=cached.fallback_tier,
+                    is_ood=cached.is_ood,
+                    cache_hit=True,
+                    diagnostic_codes=cached.diagnostic_codes,
+                    frame_digest=cached.frame_digest,
+                )
             )
 
         self._misses += 1
@@ -93,6 +104,7 @@ class RestockFeaturePackerService:
             normalization_eps=self._normalization_eps,
             cache_hit=False,
         )
+        frame = stamp_frame_digest(frame)
         self._frame_cache[cache_key] = frame
         return frame
 

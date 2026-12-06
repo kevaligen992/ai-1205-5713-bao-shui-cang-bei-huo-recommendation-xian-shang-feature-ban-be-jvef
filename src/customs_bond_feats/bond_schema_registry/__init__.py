@@ -2,6 +2,8 @@
 
 from customs_bond_feats.bond_schema_registry.contracts import (
     EffectiveWindow,
+    SchemaLifecycleReceipt,
+    SchemaRollbackRequest,
     SchemaUpgradeReceipt,
     SchemaUpgradeRequest,
     SchemaVersionRecord,
@@ -13,9 +15,12 @@ from customs_bond_feats.bond_schema_registry.service import BondSchemaRegistrySe
 __all__ = [
     "BondSchemaRegistryService",
     "EffectiveWindow",
+    "SchemaLifecycleReceipt",
+    "SchemaRollbackRequest",
     "SchemaUpgradeReceipt",
     "SchemaUpgradeRequest",
     "SchemaVersionRecord",
     "TariffBucketSpec",
     "compute_schema_hash",
 ]
+

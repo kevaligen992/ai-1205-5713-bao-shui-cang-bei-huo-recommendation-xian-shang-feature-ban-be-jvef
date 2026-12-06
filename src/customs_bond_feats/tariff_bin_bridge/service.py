@@ -49,10 +49,10 @@ class TariffBinBridgeService:
         return f"tariff_bin_bridge:{reason}"
 
     def _ensure_schema_hash(self, schema_hash: str) -> None:
-        if not self._active_schema_hash:
-            self._active_schema_hash = schema_hash
-        elif self._active_schema_hash != schema_hash:
-            self.invalidate_cache(schema_hash, reason="schema_hash_mismatch")
+        # Track the most-recently seen hash for stats only. Concurrency of old/new batches
+        # is safe because every cache key already carries schema_hash; we must NOT purge
+        # sibling-version entries here or alternating batches would thrash the cache.
+        self._active_schema_hash = schema_hash
 
     def align_sample(
         self,

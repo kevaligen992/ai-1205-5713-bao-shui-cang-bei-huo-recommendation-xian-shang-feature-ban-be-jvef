@@ -58,9 +58,30 @@ class PackedFeatureFrame:
     is_ood: bool
     cache_hit: bool
     diagnostic_codes: tuple[str, ...]
+    frame_digest: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def digest_payload(self) -> dict[str, Any]:
+        """Batch-invariant content fingerprint.
+
+        Excludes padding artifacts (``sequence_mask``, ``padded_sales_seq``,
+        ``seq_len_padded``) so a frame assembled in a batch of one and the same SKU
+        assembled in a padded batch of eight yield the same reproducible digest.
+        """
+        return {
+            "sku_id": self.sku_id,
+            "schema_hash": self.schema_hash,
+            "seq_len_valid": self.seq_len_valid,
+            "feature_names": list(self.feature_names),
+            "feature_vector": list(self.feature_vector),
+            "fallback_tier": self.fallback_tier,
+            "is_ood": self.is_ood,
+            "diagnostic_codes": list(self.diagnostic_codes),
+        }
+
+
 
 
 @dataclass(frozen=True, slots=True)

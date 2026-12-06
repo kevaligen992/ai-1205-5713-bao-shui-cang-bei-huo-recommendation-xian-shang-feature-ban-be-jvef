@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from customs_bond_feats.bond_feat_journal.contracts import (
+    BatchDeliveryManifest,
+    DeliveredFrameRecord,
     JournalEvent,
     QuarantineItem,
     RunManifest,
@@ -119,6 +122,77 @@ class BondFeatJournalService:
     def list_events(self, limit: int = 50) -> list[JournalEvent]:
         return self._ledger.fetch_events(limit=limit)
 
+    def record_delivered_frame(
+        self,
+        delivery_id: str,
+        batch_id: str,
+        sku_id: str,
+        schema_version: str,
+        schema_hash: str,
+        baseline_schema_hash: str,
+        tariff_source_version: str,
+        input_digest: str,
+        frame_digest: str,
+        status_code: str,
+        input_payload: Any,
+    ) -> DeliveredFrameRecord:
+        """Persist one delivered frame snapshot keyed by content, so replay is restart-safe."""
+        record = DeliveredFrameRecord(
+            delivery_id=delivery_id,
+            batch_id=batch_id,
+            sku_id=sku_id,
+            schema_version=schema_version,
+            schema_hash=schema_hash,
+            baseline_schema_hash=baseline_schema_hash,
+            tariff_source_version=tariff_source_version,
+            input_digest=input_digest,
+            frame_digest=frame_digest,
+            status_code=status_code,
+            input_json=json.dumps(input_payload, sort_keys=True, ensure_ascii=False),
+            created_at=utc_now_iso(),
+        )
+        self._ledger.insert_delivered_frame(record)
+        return record
+
+    def get_delivered_frame(self, delivery_id: str) -> DeliveredFrameRecord | None:
+        return self._ledger.fetch_delivered_frame(delivery_id)
+
+    def list_delivered_frames_by_sku(self, sku_id: str) -> list[DeliveredFrameRecord]:
+        return self._ledger.fetch_delivered_frames_by_sku(sku_id)
+
+    def count_delivered_frames(self) -> int:
+        return self._ledger.count_delivered_frames()
+
+    def record_delivery_batch(
+        self,
+        batch_id: str,
+        schema_version: str,
+        schema_hash: str,
+        as_of_ts: str,
+        total_items: int,
+        delivered_count: int,
+        blocked_count: int,
+        batch_digest: str,
+        decisions: list[dict[str, Any]],
+    ) -> BatchDeliveryManifest:
+        """Persist per-batch delivery manifest capturing the shared caliber used."""
+        manifest = BatchDeliveryManifest(
+            batch_id=batch_id,
+            schema_version=schema_version,
+            schema_hash=schema_hash,
+            as_of_ts=as_of_ts,
+            total_items=total_items,
+            delivered_count=delivered_count,
+            blocked_count=blocked_count,
+            batch_digest=batch_digest,
+            decision_json=json.dumps(decisions, sort_keys=True, ensure_ascii=False),
+            created_at=utc_now_iso(),
+        )
+        return self._ledger.upsert_delivery_batch(manifest)
+
+    def get_delivery_batch(self, batch_id: str) -> BatchDeliveryManifest | None:
+        return self._ledger.fetch_delivery_batch(batch_id)
+
     def get_manifest(self, run_id: str) -> RunManifest | None:
         return self._ledger.fetch_manifest(run_id)
 
@@ -134,6 +208,7 @@ class BondFeatJournalService:
         return {
             "event_count": len(self.list_events(limit=200)),
             "quarantine_count": len(self.list_quarantine(limit=200)),
+            "delivered_frame_count": self.count_delivered_frames(),
             "manifest_path": self.manifest_path,
             "latest_manifest": latest.to_dict() if latest is not None else None,
         }

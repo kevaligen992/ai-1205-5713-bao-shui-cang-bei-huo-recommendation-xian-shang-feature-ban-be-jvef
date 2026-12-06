@@ -8,6 +8,8 @@ from typing import Iterable
 
 from customs_bond_feats.bond_schema_registry.contracts import (
     EffectiveWindow,
+    SchemaLifecycleReceipt,
+    SchemaRollbackRequest,
     SchemaUpgradeReceipt,
     SchemaUpgradeRequest,
     SchemaVersionRecord,
@@ -183,11 +185,22 @@ class SchemaWALStore:
             return None
         return self.get_version(active_version)
 
-    def resolve_at(self, instant_ts: str) -> SchemaVersionRecord | None:
-        """Resolve version active at instant_ts under half-open [start, end) semantics."""
+    def resolve_at(
+        self,
+        instant_ts: str,
+        serving_statuses: tuple[str, ...] = ("active", "retired"),
+    ) -> SchemaVersionRecord | None:
+        """Resolve version active at instant_ts under half-open [start, end) semantics.
+
+        Pending (pre-registered) and rolled-back versions are excluded from point-in-time
+        resolution: a version that has not become serving yet, or has been withdrawn, must
+        not claim instants inside its declared window.
+        """
         # half-open interval boundary [start, end) avoids double-match at exact switchover instant.
         target_dt = parse_utc_timestamp(instant_ts)
         for rec in self.list_versions():
+            if rec.status not in serving_statuses:
+                continue
             start_dt = parse_utc_timestamp(rec.effective_window.start_ts)
             end_dt = parse_utc_timestamp(rec.effective_window.end_ts)
             if start_dt <= target_dt < end_dt:
@@ -332,3 +345,363 @@ class SchemaWALStore:
             except Exception:
                 conn.execute("ROLLBACK;")
                 raise
+
+    def pre_register(self, request: SchemaUpgradeRequest, status: str = "pending") -> SchemaLifecycleReceipt:
+        """Register a future-dated contract version without changing the serving head."""
+        candidate_window = EffectiveWindow(request.effective_start, request.effective_end)
+        candidate_window.validate()
+        for bucket in request.buckets:
+            bucket.validate()
+
+        new_hash = compute_schema_hash(
+            schema_version=request.target_version,
+            buckets=request.buckets,
+            feature_columns=request.feature_columns,
+            normalization_eps=request.normalization_eps,
+        )
+
+        with self.store.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            try:
+                head = conn.execute(
+                    "SELECT state_version, active_version, active_hash FROM schema_registry_head WHERE singleton_id = 1"
+                ).fetchone()
+                if head is None:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="pre_register",
+                        previous_version="",
+                        previous_hash="",
+                        new_version=request.target_version,
+                        new_hash=new_hash,
+                        state_version=0,
+                        new_status=status,
+                        error_code="ERR_REGISTRY_UNINITIALIZED",
+                        message="Schema registry head is not initialized",
+                    )
+
+                current_state_ver = int(head["state_version"])
+                prev_ver = str(head["active_version"])
+                prev_hash = str(head["active_hash"])
+
+                # pre-registration is head-neutral, but the caller's view must still be current.
+                if request.expected_state_version != current_state_ver:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="pre_register",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=prev_ver,
+                        new_hash=prev_hash,
+                        state_version=current_state_ver,
+                        new_status="",
+                        error_code="ERR_STALE_SCHEMA_VERSION",
+                        message=(
+                            f"Stale state_version={request.expected_state_version}; "
+                            f"current committed state_version={current_state_ver}"
+                        ),
+                    )
+
+                existing_rows = conn.execute("SELECT * FROM schema_versions").fetchall()
+                existing_records = [self._row_to_record(r) for r in existing_rows]
+                conflicts = tuple(
+                    rec.schema_version
+                    for rec in existing_records
+                    if rec.effective_window.overlaps(candidate_window)
+                )
+                if conflicts:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="pre_register",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=prev_ver,
+                        new_hash=prev_hash,
+                        state_version=current_state_ver,
+                        new_status="",
+                        error_code="ERR_EFFECTIVE_WINDOW_OVERLAP",
+                        message=f"Effective window overlaps existing versions: {', '.join(conflicts)}",
+                    )
+
+                now_ts = utc_now_iso()
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO schema_versions (
+                        schema_version, schema_hash, state_version,
+                        effective_start, effective_end, buckets_json,
+                        feature_columns_json, normalization_eps, status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        request.target_version,
+                        new_hash,
+                        current_state_ver,
+                        request.effective_start,
+                        request.effective_end,
+                        json.dumps([b.to_dict() for b in request.buckets]),
+                        json.dumps(list(request.feature_columns)),
+                        request.normalization_eps,
+                        status,
+                        now_ts,
+                    ),
+                )
+                conn.execute("COMMIT;")
+                return SchemaLifecycleReceipt(
+                    committed=True,
+                    action="pre_register",
+                    previous_version=prev_ver,
+                    previous_hash=prev_hash,
+                    new_version=request.target_version,
+                    new_hash=new_hash,
+                    state_version=current_state_ver,
+                    new_status=status,
+                    message=f"Pre-registered {request.target_version} ({new_hash}) as {status}",
+                )
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+
+    def activate(self, schema_version: str, expected_state_version: int) -> SchemaLifecycleReceipt:
+        """Promote a pre-registered version to the serving head under the optimistic lock."""
+        with self.store.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            try:
+                head = conn.execute(
+                    "SELECT state_version, active_version, active_hash FROM schema_registry_head WHERE singleton_id = 1"
+                ).fetchone()
+                if head is None:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="activate",
+                        previous_version="",
+                        previous_hash="",
+                        new_version=schema_version,
+                        new_hash="",
+                        state_version=0,
+                        new_status="",
+                        error_code="ERR_REGISTRY_UNINITIALIZED",
+                    )
+
+                current_state_ver = int(head["state_version"])
+                prev_ver = str(head["active_version"])
+                prev_hash = str(head["active_hash"])
+
+                if expected_state_version != current_state_ver:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="activate",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=prev_ver,
+                        new_hash=prev_hash,
+                        state_version=current_state_ver,
+                        new_status="",
+                        error_code="ERR_STALE_SCHEMA_VERSION",
+                        message=(
+                            f"Stale state_version={expected_state_version}; "
+                            f"current committed state_version={current_state_ver}"
+                        ),
+                    )
+
+                row = conn.execute(
+                    "SELECT * FROM schema_versions WHERE schema_version = ?",
+                    (schema_version,),
+                ).fetchone()
+                if row is None:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="activate",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=schema_version,
+                        new_hash="",
+                        state_version=current_state_ver,
+                        new_status="",
+                        error_code="ERR_UNKNOWN_SCHEMA_VERSION",
+                        message=f"Unknown schema_version to activate: {schema_version}",
+                    )
+
+                new_hash = str(row["schema_hash"])
+                next_state_ver = current_state_ver + 1
+                now_ts = utc_now_iso()
+                update_cur = conn.execute(
+                    """
+                    UPDATE schema_registry_head
+                    SET state_version = ?, active_version = ?, active_hash = ?, updated_at = ?
+                    WHERE singleton_id = 1 AND state_version = ?
+                    """,
+                    (next_state_ver, schema_version, new_hash, now_ts, current_state_ver),
+                )
+                if update_cur.rowcount != 1:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="activate",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=prev_ver,
+                        new_hash=prev_hash,
+                        state_version=current_state_ver,
+                        new_status="",
+                        error_code="ERR_STALE_SCHEMA_VERSION",
+                        message="Concurrent head modification detected during WAL activation",
+                    )
+
+                # exactly one serving row may be active; keep retired/pending semantics intact.
+                conn.execute("UPDATE schema_versions SET status = 'retired' WHERE status = 'active'")
+                conn.execute(
+                    "UPDATE schema_versions SET status = 'active', state_version = ? WHERE schema_version = ?",
+                    (next_state_ver, schema_version),
+                )
+                conn.execute("COMMIT;")
+                return SchemaLifecycleReceipt(
+                    committed=True,
+                    action="activate",
+                    previous_version=prev_ver,
+                    previous_hash=prev_hash,
+                    new_version=schema_version,
+                    new_hash=new_hash,
+                    state_version=next_state_ver,
+                    new_status="active",
+                    message=f"Activated {schema_version} ({new_hash})",
+                )
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+
+    def rollback(self, request: SchemaRollbackRequest) -> SchemaLifecycleReceipt:
+        """Restore a previously registered version as the serving head without touching history."""
+        with self.store.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            try:
+                head = conn.execute(
+                    "SELECT state_version, active_version, active_hash FROM schema_registry_head WHERE singleton_id = 1"
+                ).fetchone()
+                if head is None:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="rollback",
+                        previous_version="",
+                        previous_hash="",
+                        new_version=request.target_version,
+                        new_hash="",
+                        state_version=0,
+                        new_status="",
+                        error_code="ERR_REGISTRY_UNINITIALIZED",
+                    )
+
+                current_state_ver = int(head["state_version"])
+                prev_ver = str(head["active_version"])
+                prev_hash = str(head["active_hash"])
+
+                if request.expected_state_version != current_state_ver:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="rollback",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=prev_ver,
+                        new_hash=prev_hash,
+                        state_version=current_state_ver,
+                        new_status="",
+                        error_code="ERR_STALE_SCHEMA_VERSION",
+                        message=(
+                            f"Stale state_version={request.expected_state_version}; "
+                            f"current committed state_version={current_state_ver}"
+                        ),
+                    )
+
+                row = conn.execute(
+                    "SELECT * FROM schema_versions WHERE schema_version = ?",
+                    (request.target_version,),
+                ).fetchone()
+                if row is None:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="rollback",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=prev_ver,
+                        new_hash=prev_hash,
+                        state_version=current_state_ver,
+                        new_status="",
+                        error_code="ERR_UNKNOWN_SCHEMA_VERSION",
+                        message=f"Unknown rollback target: {request.target_version}",
+                    )
+
+                restored_hash = str(row["schema_hash"])
+                if request.target_version == prev_ver:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="rollback",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=prev_ver,
+                        new_hash=prev_hash,
+                        state_version=current_state_ver,
+                        new_status=str(row["status"]),
+                        error_code="ERR_ROLLBACK_NOOP",
+                        message=f"{request.target_version} is already the serving head",
+                    )
+
+                next_state_ver = current_state_ver + 1
+                now_ts = utc_now_iso()
+                update_cur = conn.execute(
+                    """
+                    UPDATE schema_registry_head
+                    SET state_version = ?, active_version = ?, active_hash = ?, updated_at = ?
+                    WHERE singleton_id = 1 AND state_version = ?
+                    """,
+                    (next_state_ver, request.target_version, restored_hash, now_ts, current_state_ver),
+                )
+                if update_cur.rowcount != 1:
+                    conn.execute("ROLLBACK;")
+                    return SchemaLifecycleReceipt(
+                        committed=False,
+                        action="rollback",
+                        previous_version=prev_ver,
+                        previous_hash=prev_hash,
+                        new_version=prev_ver,
+                        new_hash=prev_hash,
+                        state_version=current_state_ver,
+                        new_status="",
+                        error_code="ERR_STALE_SCHEMA_VERSION",
+                        message="Concurrent head modification detected during WAL rollback",
+                    )
+
+                # The abandoned version is marked 'withdrawn' so it can never again claim
+                # its declared window during point-in-time delivery resolution.
+                conn.execute(
+                    "UPDATE schema_versions SET status = 'withdrawn' WHERE schema_version = ?",
+                    (prev_ver,),
+                )
+                conn.execute(
+                    "UPDATE schema_versions SET status = 'active', state_version = ? WHERE schema_version = ?",
+                    (next_state_ver, request.target_version),
+                )
+                conn.execute("COMMIT;")
+                return SchemaLifecycleReceipt(
+                    committed=True,
+                    action="rollback",
+                    previous_version=prev_ver,
+                    previous_hash=prev_hash,
+                    new_version=request.target_version,
+                    new_hash=restored_hash,
+                    state_version=next_state_ver,
+                    new_status="active",
+                    message=f"Rolled back to {request.target_version} ({restored_hash})",
+                )
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+

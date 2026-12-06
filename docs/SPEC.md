@@ -54,6 +54,8 @@
 |---|---|---|
 | `ERR_EFFECTIVE_WINDOW_OVERLAP` | `bond_schema_registry` | 契约半开生效窗口与已有版本存在交集 |
 | `ERR_STALE_SCHEMA_VERSION` | `bond_schema_registry` | 提交的 `expected_state_version` 落后于 WAL 最新提交版本 |
+| `ERR_UNKNOWN_SCHEMA_VERSION` | `bond_schema_registry` | 激活/回滚目标版本未登记 |
+| `ERR_ROLLBACK_NOOP` | `bond_schema_registry` | 回滚目标已为当前服务头 |
 | `CLAMPED_LOW_DUTY` / `CLAMPED_HIGH_DUTY` | `tariff_bin_bridge` | 税率超出边界，已限幅投影至首/尾分箱 |
 | `ERR_NON_FINITE_DUTY_RATE` | `tariff_bin_bridge` | 输入税率为 `NaN/Inf`，回退均匀分布并置零 Z-Score |
 | `OOF_GLOBAL_PRIOR_FALLBACK` / `OOF_COLD_START_DEFAULT` | `clearance_oof_shield` | 当前关区品类无满足点时间约束的 OOF 历史放行记录 |
@@ -61,3 +63,9 @@
 | `WARN_ZERO_POSITIVE` | `duty_psi_monitor` | 评估切片无正例标签，跳过不稳定的 PR-AUC 计算 |
 | `OOD_DISTANCE_REJECT` / `OOD_NON_FINITE_INPUT` | `duty_psi_monitor` | 样本超出对角马氏距离门限或含非有限输入，强制退回基线 |
 | `WARN_ZERO_VALID_TURNOVER_STEPS` | `restock_feature_packer` | 商品序列无有效 `mask == 1` 步，使用兜底周转率构造帧 |
+| `DELIVERED_READY` | `restock_delivery_gate` | 目标版本存在同 `schema_hash` 且交付时点生效的关区×品类基线，帧可先交付 |
+| `BLOCKED_BASELINE_MISSING` | `restock_delivery_gate` | 目标版本关区×品类基线未备齐（`BASELINE_NOT_REGISTERED_FOR_SCHEMA` / `BASELINE_NOT_EFFECTIVE_AT_EVENT`），帧需等待 |
+| `BLOCKED_CALIBER_MISMATCH` | `restock_delivery_gate` | 单帧税则哈希与基线哈希不一致（新旧批次并发混用口径） |
+| `BLOCKED_NO_EFFECTIVE_SCHEMA` | `restock_delivery_gate` | 交付时点无任何可服务契约版本 |
+| `BLOCKED_FRAME_TERMS_MIXED` | `restock_delivery_gate` | 帧内税则/基线口径项不一致，拒绝交付 |
+| `REPRODUCIBLE` / `ERR_FRAME_NOT_REPRODUCIBLE` | `restock_delivery_gate` | 已交付帧按快照重建后 `frame_digest` 是否一致 |
